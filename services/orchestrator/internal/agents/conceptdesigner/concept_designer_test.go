@@ -337,3 +337,172 @@ func TestRunInvalidModelResponses(t *testing.T) {
 		})
 	}
 }
+
+func TestRunRequiresModelClient(t *testing.T) {
+	root := t.TempDir()
+
+	if err := os.WriteFile(
+		filepath.Join(root, "concept_designer.md"),
+		[]byte("Design a game"),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	designer := NewConceptDesigner(nil, promptloader.New(root))
+
+	_, err := designer.Run(context.Background(), agent.Task{
+		Objective: "Create a puzzle game",
+	})
+
+	if err == nil || !strings.Contains(err.Error(), "model client is nil") {
+		t.Fatalf("expected model client error, got %v", err)
+	}
+}
+
+func TestRunRequiresPromptLoader(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("model should not be called when prompt loader is nil")
+	}))
+	defer server.Close()
+
+	client, err := modelrouter.NewClient(server.URL, "test-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	designer := NewConceptDesigner(client, nil)
+
+	_, err = designer.Run(context.Background(), agent.Task{
+		Objective: "Create a puzzle game",
+	})
+
+	if err == nil || !strings.Contains(err.Error(), "prompt loader is nil") {
+		t.Fatalf("expected prompt loader error, got %v", err)
+	}
+}
+
+func TestRunPromptLoadingFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("model should not be called when prompt loading fails")
+	}))
+	defer server.Close()
+
+	client, err := modelrouter.NewClient(server.URL, "test-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create an empty prompt directory.
+	promptDir := t.TempDir()
+
+	designer := NewConceptDesigner(client, promptloader.New(promptDir))
+
+	_, err = designer.Run(context.Background(), agent.Task{
+		Objective: "Create a puzzle game",
+	})
+
+	if err == nil || !strings.Contains(err.Error(), "load concept designer prompt") {
+		t.Fatalf("expected prompt loading error, got %v", err)
+	}
+}
+
+func TestRunModelRequestFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "Ollama unavailable", http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	promptDir := t.TempDir()
+
+	if err := os.WriteFile(
+		filepath.Join(promptDir, "concept_designer.md"),
+		[]byte("Design a game"),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	client, err := modelrouter.NewClient(server.URL, "test-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	designer := NewConceptDesigner(client, promptloader.New(promptDir))
+
+	_, err = designer.Run(context.Background(), agent.Task{
+		Objective: "Create a puzzle game",
+	})
+
+	if err == nil {
+		t.Fatal("expected model request error, got nil")
+	}
+
+	if !strings.Contains(err.Error(), "generate game concept") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestRunModelRequestCancelled(t *testing.T) {
+	requestStarted := make(chan struct{})
+	releaseHandler := make(chan struct{})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(requestStarted)
+
+		// Keep the handler alive until the test releases it.
+		<-releaseHandler
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	promptDir := t.TempDir()
+
+	if err := os.WriteFile(
+		filepath.Join(promptDir, "concept_designer.md"),
+		[]byte("Design a game"),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	client, err := modelrouter.NewClient(server.URL, "test-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	designer := NewConceptDesigner(client, promptloader.New(promptDir))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := designer.Run(ctx, agent.Task{
+			ID:        "cancel-test",
+			Objective: "Create a puzzle game",
+		})
+		done <- err
+	}()
+
+	// Wait until the server receives the request.
+	<-requestStarted
+
+	// Cancel the request.
+	cancel()
+
+	// Release the server handler so it cannot block server shutdown.
+	close(releaseHandler)
+
+	err = <-done
+
+	if err == nil {
+		t.Fatal("expected cancellation error, got nil")
+	}
+
+	if !strings.Contains(strings.ToLower(err.Error()), "cancel") {
+		t.Fatalf("expected cancellation-related error, got %v", err)
+	}
+}
