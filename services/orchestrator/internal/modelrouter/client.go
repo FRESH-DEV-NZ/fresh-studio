@@ -27,6 +27,7 @@ type ChatRequest struct {
 	Messages []Message `json:"messages"`
 	Stream   bool      `json:"stream"`
 	Format   string    `json:"format,omitempty"`
+	Think    *bool     `json:"think,omitempty"`
 }
 
 type ChatResponse struct {
@@ -60,20 +61,29 @@ func (c *Client) Chat(
 	ctx context.Context,
 	messages []Message,
 ) (*ChatResponse, error) {
-	return c.chat(ctx, messages, "")
+	return c.chat(ctx, messages, "", nil)
 }
 
 func (c *Client) ChatJSON(
 	ctx context.Context,
 	messages []Message,
 ) (*ChatResponse, error) {
-	return c.chat(ctx, messages, "json")
+	return c.chat(ctx, messages, "json", nil)
+}
+
+func (c *Client) ChatJSONWithoutThinking(
+	ctx context.Context,
+	messages []Message,
+) (*ChatResponse, error) {
+	think := false
+	return c.chat(ctx, messages, "json", &think)
 }
 
 func (c *Client) chat(
 	ctx context.Context,
 	messages []Message,
 	format string,
+	think *bool,
 ) (*ChatResponse, error) {
 	if len(messages) == 0 {
 		return nil, fmt.Errorf("at least one message is required")
@@ -84,6 +94,7 @@ func (c *Client) chat(
 		Messages: messages,
 		Stream:   false,
 		Format:   format,
+		Think:    think,
 	}
 
 	payload, err := json.Marshal(requestBody)

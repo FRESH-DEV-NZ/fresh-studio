@@ -193,7 +193,7 @@ func (d *ConceptDesigner) Run(
 	}
 
 	// Request structured JSON from Ollama.
-	response, err := d.model.ChatJSON(ctx, messages)
+	response, err := d.model.ChatJSONWithoutThinking(ctx, messages)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("generate game concept: request cancelled or timed out: %w", ctx.Err())

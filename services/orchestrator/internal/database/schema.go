@@ -34,6 +34,15 @@ func Migrate(db *sql.DB) error {
 
 	CREATE INDEX IF NOT EXISTS idx_tasks_status
 	ON tasks(status);
+
+	CREATE TABLE IF NOT EXISTS concept_evaluations (
+		id TEXT PRIMARY KEY,
+		task_json TEXT NOT NULL,
+		concept_json TEXT NOT NULL,
+		concept_model TEXT NOT NULL,
+		evaluation_json TEXT NOT NULL,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
 	`
 
 	if _, err := db.Exec(schema); err != nil {

@@ -23,7 +23,7 @@ func TestRun(t *testing.T) {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
-		if r.URL.Path != "/api/chat" || request.Format != "json" || len(request.Messages) != 2 {
+		if r.URL.Path != "/api/chat" || request.Format != "json" || request.Think == nil || *request.Think || len(request.Messages) != 2 {
 			t.Errorf("unexpected request: %s %+v", r.URL.Path, request)
 		}
 		response := modelrouter.ChatResponse{

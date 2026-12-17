@@ -12,25 +12,34 @@ import (
 	"time"
 
 	"github.com/FRESH-DEV-NZ/fresh-studio/services/orchestrator/internal/agents"
+	"github.com/FRESH-DEV-NZ/fresh-studio/services/orchestrator/internal/agents/conceptdesigner"
+	"github.com/FRESH-DEV-NZ/fresh-studio/services/orchestrator/internal/conceptevaluator"
 	"github.com/FRESH-DEV-NZ/fresh-studio/services/orchestrator/internal/store"
 )
+
+type ConceptEvaluator interface {
+	Evaluate(context.Context, agent.Task, conceptdesigner.GameConcept) (*conceptevaluator.Evaluation, error)
+}
 
 type Handler struct {
 	store           *store.Store
 	conceptDesigner agent.Agent
+	evaluator       ConceptEvaluator
 	conceptSlot     chan struct{}
 }
 
-func NewHandler(s *store.Store, conceptDesigner agent.Agent) *Handler {
+func NewHandler(s *store.Store, conceptDesigner agent.Agent, evaluator ConceptEvaluator) *Handler {
 	return &Handler{
 		store:           s,
 		conceptDesigner: conceptDesigner,
+		evaluator:       evaluator,
 		conceptSlot:     make(chan struct{}, 1),
 	}
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /concepts", h.createConcept)
+	mux.HandleFunc("GET /concept-evaluations/{id}", h.getConceptEvaluation)
 	mux.HandleFunc("POST /projects", h.createProject)
 	mux.HandleFunc("GET /projects", h.listProjects)
 	mux.HandleFunc("GET /projects/{id}", h.getProject)
@@ -60,7 +69,7 @@ func (h *Handler) createConcept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Minute)
 	defer cancel()
 	log.Printf("Concept design started: task_id=%q", task.ID)
 	result, err := h.conceptDesigner.Run(ctx, task)
@@ -73,8 +82,62 @@ func (h *Handler) createConcept(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Could not generate concept")
 		return
 	}
-	log.Printf("Concept design completed: task_id=%q model=%q", task.ID, result.Model)
-	writeJSON(w, http.StatusOK, result)
+	if result == nil {
+		log.Printf("Concept design failed: task_id=%q error=empty agent result", task.ID)
+		writeError(w, http.StatusInternalServerError, "Could not generate concept")
+		return
+	}
+	var concept conceptdesigner.GameConcept
+	if err := json.Unmarshal(result.Output, &concept); err != nil {
+		log.Printf("Concept design failed: task_id=%q error=%v", task.ID, err)
+		writeError(w, http.StatusInternalServerError, "Could not generate concept")
+		return
+	}
+	evaluation, err := h.evaluator.Evaluate(ctx, task, concept)
+	if err != nil {
+		log.Printf("Concept evaluation failed: task_id=%q error=%v", task.ID, err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			writeError(w, http.StatusGatewayTimeout, "Concept evaluation timed out")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "Could not evaluate concept")
+		return
+	}
+	if evaluation == nil {
+		log.Printf("Concept evaluation failed: task_id=%q error=empty evaluation", task.ID)
+		writeError(w, http.StatusInternalServerError, "Could not evaluate concept")
+		return
+	}
+	record, err := h.store.CreateConceptEvaluation(ctx, task, concept, result.Model, *evaluation)
+	if err != nil {
+		log.Printf("Concept evaluation storage failed: task_id=%q error=%v", task.ID, err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			writeError(w, http.StatusGatewayTimeout, "Concept evaluation timed out")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "Could not store concept evaluation")
+		return
+	}
+	log.Printf("Concept evaluation completed: task_id=%q model=%q decision=%q evaluation_id=%q", task.ID, evaluation.Model, evaluation.Decision, record.ID)
+	writeJSON(w, http.StatusOK, struct {
+		*agent.Result
+		EvaluationID string                      `json:"evaluation_id"`
+		Evaluation   conceptevaluator.Evaluation `json:"evaluation"`
+	}{result, record.ID, record.Evaluation})
+}
+
+func (h *Handler) getConceptEvaluation(w http.ResponseWriter, r *http.Request) {
+	record, err := h.store.GetConceptEvaluation(r.Context(), r.PathValue("id"))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "Concept evaluation not found")
+		return
+	}
+	if err != nil {
+		log.Printf("Concept evaluation retrieval failed: error=%v", err)
+		writeError(w, http.StatusInternalServerError, "Could not retrieve concept evaluation")
+		return
+	}
+	writeJSON(w, http.StatusOK, record)
 }
 
 type createProjectRequest struct {
