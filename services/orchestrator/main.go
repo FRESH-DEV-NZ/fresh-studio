@@ -10,6 +10,7 @@ import (
 
 	"github.com/FRESH-DEV-NZ/fresh-studio/services/orchestrator/internal/agents/conceptdesigner"
 	"github.com/FRESH-DEV-NZ/fresh-studio/services/orchestrator/internal/api"
+	"github.com/FRESH-DEV-NZ/fresh-studio/services/orchestrator/internal/conceptevaluator"
 	"github.com/FRESH-DEV-NZ/fresh-studio/services/orchestrator/internal/database"
 	"github.com/FRESH-DEV-NZ/fresh-studio/services/orchestrator/internal/modelrouter"
 	"github.com/FRESH-DEV-NZ/fresh-studio/services/orchestrator/internal/promptloader"
@@ -76,15 +77,16 @@ func main() {
 	promptLoader := promptloader.New("prompts")
 
 	conceptDesigner := conceptdesigner.NewConceptDesigner(modelClient, promptLoader)
+	evaluator := conceptevaluator.New(modelClient, promptLoader)
 	appStore := store.New(db)
-	apiHandler := api.NewHandler(appStore, conceptDesigner)
+	apiHandler := api.NewHandler(appStore, conceptDesigner, evaluator)
 	apiHandler.RegisterRoutes(mux)
 
 	server := &http.Server{
 		Addr:         "127.0.0.1:8080",
 		Handler:      mux,
 		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 4 * time.Minute,
+		WriteTimeout: 7 * time.Minute,
 	}
 
 	log.Println("Studio orchestrator starting on :8080")
