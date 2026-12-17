@@ -1,2 +1,3 @@
 services/orchestrator/data/studio.db
 .env
+data/studio.db
