@@ -1,2 +1,4 @@
 services/orchestrator/data/studio.db
 .env
+node_modules/
+dist/

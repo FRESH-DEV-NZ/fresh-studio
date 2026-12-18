@@ -2,6 +2,49 @@
 
 a fun game studio
 
+### React dashboard
+
+Start the Go orchestrator from the repository root (Ollama and `OLLAMA_MODEL`
+must be configured as described below):
+
+```powershell
+go run .\services\orchestrator
+```
+
+In another PowerShell window, from the repository root:
+
+```powershell
+Set-Location .\apps\dashboard
+npm ci
+npm run dev
+```
+
+Open the localhost URL printed by Vite (normally http://127.0.0.1:5173).
+The dashboard and its development/preview proxy listen locally. `/api` requests
+are forwarded to the existing orchestrator on `127.0.0.1:8080`; no CORS changes
+or new backend endpoints are needed.
+
+The UI supports:
+- Listing, creating and inspecting projects.
+- Listing and creating project tasks, manually updating task status, and
+  visualising completed-task counts.
+- Generating concepts and displaying all concept fields, evaluation scores,
+  reasoning, revision guidance and the saved evaluation ID.
+- Retrieving evaluations by ID (the API has no evaluation-list endpoint).
+- Checking API health and viewing actions observed during this browser session.
+
+Activity is not a server-wide agent log, and progress does not imply autonomous
+agent execution. Generation/evaluation is shown as a single indeterminate step
+because the API does not expose intermediate stages. Concepts are not linked to
+projects. Keep returned evaluation IDs to reopen them later; session activity
+and in-flight UI state are not retained across page reloads. Game preview is
+deferred. No demo games or simulated agent activity are included.
+
+From `apps\dashboard`, run `npm test` and `npm run build` to validate the UI.
+`npm run preview` serves the production build with the same local API proxy.
+For other hosting, configure an equivalent same-origin `/api` reverse proxy;
+the static build does not include the Go server.
+
 ### a proposed architecture (thanks to Chat GPT)
 
 Go	go1.27.4 windows/amd64
